@@ -372,7 +372,9 @@ button.filterable:focus-visible { outline: 2px solid var(--accent-work); outline
 .tag-menu { position: fixed; z-index: 50; min-width: 200px; max-width: 300px; display: flex; flex-direction: column; padding: 4px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 0.18)); cursor: default; font-size: 13px; }
 .tag-menu-head { padding: 3px 8px 6px; font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--border-light); margin-bottom: 3px; }
 .tag-menu-head b { color: var(--text-h); font-weight: 600; }
-.tag-menu button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; min-height: 28px; padding: 2px 8px; font-size: 13px; font-weight: 400; text-align: left; border-radius: 4px; }
+.tag-menu button, .tag-menu a { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; min-height: 28px; padding: 2px 8px; font-size: 13px; font-weight: 400; text-align: left; border-radius: 4px; }
+.tag-menu a { color: var(--text); text-decoration: none; }
+.tag-menu a:hover, .tag-menu a:focus-visible { background: var(--bg-hover); color: var(--accent-work); }
 
 /* Live tail */
 .live-controls { display: flex; gap: 8px; align-items: center; }

@@ -17,12 +17,16 @@ const destination = (event: NetworkEvent): Side => ({ ip: event.DstIP, port: eve
 /** Called with a condition to add to the search: a tag's value, or its negation. */
 export type OnFilter = ((condition: Term) => void) | undefined;
 
+/** A page the tag's value has, offered first in its menu: "Open pod". */
+interface TagLink { href: string; label: string }
+
 /**
  * A tag that adds its value to the search. Selecting it offers "show only"
- * and "hide"; Alt-click hides at once. The menu is positioned on the page,
- * so a row's clipped cells do not cut it off.
+ * and "hide", after opening the value's page when it has one; Alt-click
+ * hides at once. The menu is positioned on the page, so a row's clipped
+ * cells do not cut it off.
  */
-function Tag({ className, title, condition, label, onFilter, children }: { className: string; title: string; condition?: Term; label?: string; onFilter: OnFilter; children: ReactNode }) {
+function Tag({ className, title, condition, label, link, onFilter, children }: { className: string; title: string; condition?: Term; label?: string; link?: TagLink; onFilter: OnFilter; children: ReactNode }) {
   const [at, setAt] = useState<{ left: number; top: number }>();
   const menu = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -32,10 +36,14 @@ function Tag({ className, title, condition, label, onFilter, children }: { class
     document.addEventListener('mousedown', close);
     document.addEventListener('keydown', key);
     window.addEventListener('scroll', close, true);
-    menu.current?.querySelector('button')?.focus();
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key); window.removeEventListener('scroll', close, true); };
   }, [at]);
-  if (!condition || !onFilter) return <span className={className} title={title}>{children}</span>;
+  if (!condition || !onFilter) {
+    return link
+      ? <a href={link.href} className={className} title={`${title.replace(/\.$/, '')}: ${link.label.toLowerCase()}`} onClick={event => event.stopPropagation()}>{children}</a>
+      : <span className={className} title={title}>{children}</span>;
+  }
   const reading = describe(condition);
   const value = reading.values.join(', ');
   // What the condition selects: its label, or field and value ("is" left unsaid).
@@ -50,13 +58,14 @@ function Tag({ className, title, condition, label, onFilter, children }: { class
   };
   return (
     <>
-      <button type="button" className={`${className} filterable`} title={`${title.replace(/\.$/, '')}. Select to filter by ${what}; Alt-click hides it.`}
+      <button type="button" className={`${className} filterable`} title={`${title.replace(/\.$/, '')}. Select to ${link ? `${link.label.toLowerCase()} or ` : ''}filter by ${what}; Alt-click hides it.`}
         aria-haspopup="menu" aria-expanded={Boolean(at)} onClick={open} onKeyDown={event => event.stopPropagation()}>
         {children}
       </button>
       {at && (
         <span className="tag-menu" role="menu" ref={menu} style={at} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
           <span className="tag-menu-head">{head}</span>
+          {link && <a role="menuitem" href={link.href} onClick={() => setAt(undefined)}><Icon name="arrow" size={12} />{link.label}</a>}
           <button type="button" role="menuitem" onClick={() => pick(condition)}><Icon name="check" size={12} />Show only this</button>
           <button type="button" role="menuitem" onClick={() => pick(negate(condition))}><Icon name="close" size={12} />Hide this</button>
         </span>
@@ -107,7 +116,7 @@ function Endpoint({ side, which, name, process, event, onFilter }: { side: Side;
         <span className="ep">
           <Tag className="tag k8s pod hostnet" title={`Pod ${process.pod} on the host network of node ${node}: it uses the node's addresses`}
             condition={is(`${which}.process.pod`, process.pod)} onFilter={onFilter}>host-net pod</Tag>
-          <span className="ep-name" title={`${process.pod}${process.container ? `, container ${process.container}` : ''}, on node ${node}`}>{pod.name}</span>
+          <Tag className="ep-name" title={`Pod ${process.pod}${process.container ? `, container ${process.container}` : ''}, on node ${node}`} condition={is('process.pod', process.pod)} onFilter={onFilter}>{pod.name}</Tag>
           {processTag}
           <span className="ep-on" title={`Node ${node}`}>on {node}</span>
           {addressTag}
@@ -128,9 +137,10 @@ function Endpoint({ side, which, name, process, event, onFilter }: { side: Side;
     return (
       <span className="ep">
         <Tag className={`tag k8s ${side.kind}`} title={`Kubernetes ${side.kind}`} condition={is(`${which}.kind`, side.kind)} onFilter={onFilter}>{side.kind}</Tag>
-        {side.kind === 'pod' && side.uid
-          ? <a href={href(['pods', 'uid', side.uid])} onClick={event => event.stopPropagation()} className="ep-name" title={`${label}${side.workload ? ` (${side.workload})` : ''}: open pod`}>{label}</a>
-          : <span className="ep-name" title={label}>{label}</span>}
+        {label
+          ? <Tag className="ep-name" title={`${side.kind === 'pod' ? 'Pod' : side.kind === 'node' ? 'Node' : side.kind === 'service' ? 'Service' : 'Endpoint'} ${side.namespace ? `${side.namespace}/` : ''}${label}${side.workload ? ` (${side.workload})` : ''}`}
+            condition={side.name ? is('name', side.name) : is(`${which}.ip`, side.ip)} link={side.kind === 'pod' && side.uid ? { href: href(['pods', 'uid', side.uid]), label: 'Open pod' } : undefined} onFilter={onFilter}>{label}</Tag>
+          : null}
         {side.attribution && side.attribution !== 'exact' && side.kind === 'pod' && <Attribution value={side.attribution} />}
         {side.namespace && <Tag className="ns" title={`Namespace ${side.namespace}`} condition={is('ns', side.namespace)} onFilter={onFilter}>{side.namespace}</Tag>}
         {processTag}
