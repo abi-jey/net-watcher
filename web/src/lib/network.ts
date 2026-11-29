@@ -129,3 +129,25 @@ export function rcodeName(stored: string | undefined): string {
   const trimmed = stored.trim();
   return rcodes[trimmed.toLowerCase()] ?? trimmed;
 }
+
+// Names a browser cannot reach on the internet: cluster, local and reverse
+// lookup names.
+const privateSuffixes = ['.local', '.localdomain', '.internal', '.lan', '.home', '.arpa', '.svc', '.cluster', '.localhost', '.test', '.invalid', '.example'];
+
+/**
+ * The web address of a host name seen in traffic (a DNS query, TLS server
+ * name or resolved host), to open it in a browser: http for port 80, https
+ * otherwise. None for what is not a public host name: one label, an
+ * address, a cluster or local name, or text that is not a name at all,
+ * since captured names come from anyone's packets.
+ */
+export function siteURL(name: string, port?: number): string | undefined {
+  const host = name.trim().replace(/\.$/, '').toLowerCase();
+  if (host.length > 253) return undefined;
+  const labels = host.split('.');
+  if (labels.length < 2 || !labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return undefined;
+  if (!/^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(labels[labels.length - 1])) return undefined;
+  if (privateSuffixes.some(suffix => host.endsWith(suffix))) return undefined;
+  return `${port === 80 ? 'http' : 'https'}://${host}/`;
+}
+

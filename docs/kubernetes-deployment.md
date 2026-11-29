@@ -551,6 +551,13 @@ it again. A link that carries its own filter, such as one from the Processes
 page, still shows that filter, and only replaces the remembered search once
 it is changed on the Events page. Turning the switch off forgets it.
 
+Selecting a tag in a row (a namespace, process, address or name) offers
+"Show only this" and "Hide this". A pod's name also offers its pod page. A
+host name (a flow's resolved host, a DNS query or a TLS server name) also
+offers its site, `https://<host>` (`http` for port 80), in a new tab sent
+without a referrer. Names that are not public hosts get no link: cluster,
+local and reverse lookup names, and lookups that failed.
+
 A collector forwards `FlowID` and the totals only to an ingester that
 advertises the `flows` capability. An older ingester gets the records without
 them, and its sums stay right because of how `ByteCount` is counted.

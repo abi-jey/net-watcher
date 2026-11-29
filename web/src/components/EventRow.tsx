@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { NetworkEvent } from '../lib/api.ts';
 import { bytes, count, dateTime, endpoint, isSet } from '../lib/format.ts';
-import { deviceName, eventLabel, family, interfaceRole, ipScope, rcodeName, routeInfo, scopeLabel, scopeTag } from '../lib/network.ts';
+import { deviceName, eventLabel, family, interfaceRole, ipScope, rcodeName, routeInfo, scopeLabel, scopeTag, siteURL } from '../lib/network.ts';
 import { describe, is, negate, type Term } from '../lib/filter.ts';
 import type { Flow, Repeat } from '../lib/flows.ts';
 import { describeProbe, endProcesses, healthCheckEvidence, healthChecks, isHealthCheck, isKernel, kernelHelp, splitPod, type EndProcess } from '../lib/process.ts';
@@ -17,8 +17,11 @@ const destination = (event: NetworkEvent): Side => ({ ip: event.DstIP, port: eve
 /** Called with a condition to add to the search: a tag's value, or its negation. */
 export type OnFilter = ((condition: Term) => void) | undefined;
 
-/** A page the tag's value has, offered first in its menu: "Open pod". */
-interface TagLink { href: string; label: string }
+/**
+ * A page the tag's value has, offered first in its menu: "Open pod", or a
+ * host's site in a new tab (external).
+ */
+interface TagLink { href: string; label: string; external?: boolean }
 
 /**
  * A tag that adds its value to the search. Selecting it offers "show only"
@@ -41,7 +44,8 @@ function Tag({ className, title, condition, label, link, onFilter, children }: {
   }, [at]);
   if (!condition || !onFilter) {
     return link
-      ? <a href={link.href} className={className} title={`${title.replace(/\.$/, '')}: ${link.label.toLowerCase()}`} onClick={event => event.stopPropagation()}>{children}</a>
+      ? <a href={link.href} className={className} title={`${title.replace(/\.$/, '')}: ${link.label.toLowerCase()}`} onClick={event => event.stopPropagation()}
+        {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{children}</a>
       : <span className={className} title={title}>{children}</span>;
   }
   const reading = describe(condition);
@@ -65,12 +69,31 @@ function Tag({ className, title, condition, label, link, onFilter, children }: {
       {at && (
         <span className="tag-menu" role="menu" ref={menu} style={at} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
           <span className="tag-menu-head">{head}</span>
-          {link && <a role="menuitem" href={link.href} onClick={() => setAt(undefined)}><Icon name="arrow" size={12} />{link.label}</a>}
+          {link && (
+            <a role="menuitem" href={link.href} title={link.external ? link.href : undefined} onClick={() => setAt(undefined)}
+              {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+              <Icon name={link.external ? 'external' : 'arrow'} size={12} /><span className="tag-menu-label">{link.label}</span>
+            </a>
+          )}
           <button type="button" role="menuitem" onClick={() => pick(condition)}><Icon name="check" size={12} />Show only this</button>
           <button type="button" role="menuitem" onClick={() => pick(negate(condition))}><Icon name="close" size={12} />Hide this</button>
         </span>
       )}
     </>
+  );
+}
+
+/**
+ * A host name: filters by domain, and opens the host's site in a new tab
+ * when it is a public name that resolved (a lookup that failed, such as a
+ * search domain the resolver appended, names nothing to open).
+ */
+function HostTag({ name, port, title, resolved = true, onFilter }: { name: string; port?: number; title?: string; resolved?: boolean; onFilter: OnFilter }) {
+  const domain = name.replace(/\.$/, '');
+  const site = resolved ? siteURL(domain, port) : undefined;
+  return (
+    <Tag className="ep-name host" title={title ?? `Name ${name}`} condition={is('domain', domain)} onFilter={onFilter}
+      link={site ? { href: site, label: `Open ${site.replace(/\/$/, '')}`, external: true } : undefined}>{name}</Tag>
   );
 }
 
@@ -163,7 +186,7 @@ function Endpoint({ side, which, name, process, event, onFilter }: { side: Side;
   return (
     <span className="ep">
       <span className={`tag scope ${scope}`} title={scopeLabel(scope)}>{scopeTag(scope)}</span>
-      {name && <Tag className="ep-name" title={`Name ${name}`} condition={is('domain', name.replace(/\.$/, ''))} onFilter={onFilter}>{name}</Tag>}
+      {name && <HostTag name={name} port={side.port} onFilter={onFilter} />}
       {processTag}
       {addressTag}
     </span>
@@ -179,11 +202,11 @@ function Details({ event, onFilter }: { event: NetworkEvent; onFilter: OnFilter 
       const failed = code !== '' && code !== 'NOERROR';
       return <>
         {code && <Tag className={`ctx rcode ${failed ? 'failed' : ''}`} title={`DNS response code ${code}${code !== event.DNSResponseCode.trim() ? ` (${event.DNSResponseCode.trim()})` : ''}`} condition={is('rcode', code)} onFilter={onFilter}>{code}</Tag>}
-        <span className="detail-main" title={event.DNSAnswers || undefined}>{event.DNSType === 'RESPONSE' ? '' : 'query '}<strong>{event.DNSQuery}</strong>{!failed && event.DNSAnswers ? <span className="muted"> → {event.DNSAnswers}</span> : null}</span>
+        <span className="detail-main" title={event.DNSAnswers || undefined}>{event.DNSType === 'RESPONSE' ? '' : 'query '}<HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} resolved={!failed} onFilter={onFilter} />{!failed && event.DNSAnswers ? <span className="muted"> → {event.DNSAnswers}</span> : null}</span>
       </>;
     }
     case 'TLS_SNI':
-      return <span className="detail-main">SNI <strong>{event.TLSSNI}</strong></span>;
+      return <span className="detail-main">SNI <HostTag name={event.TLSSNI} port={event.DstPort} title={`TLS server name ${event.TLSSNI}`} onFilter={onFilter} /></span>;
     case 'ICMP':
       return <span className="detail-main">{event.ICMPDesc}</span>;
   }
@@ -449,7 +472,7 @@ export function RepeatRow({ repeat, expanded, onToggle, onFilter, fresh, openFlo
         <span className="ev-dst"><Endpoint side={destination(event)} which="dst" name={event.DstKind ? undefined : remoteName(event)} process={processes.dst} event={event} onFilter={onFilter} /></span>
         <span className="ev-detail">
           {isHealthCheck(event) && <Tag className="ctx check" title={`Health checks: ${describeProbe(event.Probe)}, port ${event.DstPort}. ${healthCheckEvidence(event)}`} condition={healthChecks} label="health checks" onFilter={onFilter}>health check</Tag>}
-          {lookup && <span className="detail-main"><strong>{event.DNSQuery}</strong></span>}
+          {lookup && <span className="detail-main"><HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} resolved={['', 'NOERROR'].includes(rcodeName(event.DNSResponseCode))} onFilter={onFilter} /></span>}
           <span className="detail-main">{facts.join(' · ')}</span>
           {nodesTag(nodes, onFilter)}
         </span>
