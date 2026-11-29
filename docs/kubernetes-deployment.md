@@ -6,7 +6,8 @@ separate SQLite database at `/var/lib/net-watcher/netwatcher.db` on that node.
 This is not a cluster-wide aggregate view.
 
 The supplied ServiceAccount has only `list` access to the resources used for
-Kubernetes enrichment (including optional CiliumNode host addresses). This
+Kubernetes enrichment (including optional CiliumNode host addresses, and
+Ingresses for the web addresses of services). This
 standalone collector runs as a non-root user with only `CAP_NET_RAW`; the short
 init container owns its local data directory. It uses
 host networking so AF_PACKET can observe node interfaces. No Service or Ingress
@@ -552,7 +553,11 @@ page, still shows that filter, and only replaces the remembered search once
 it is changed on the Events page. Turning the switch off forgets it.
 
 Selecting a tag in a row (a namespace, process, address or name) offers
-"Show only this" and "Hide this". A pod's name also offers its pod page. A
+"Show only this" and "Hide this". A pod's name also offers its pod page,
+and the sites Ingresses publish its service at (such as a Tailscale Ingress's
+`https://<name>.<tailnet>.ts.net`), as the event recorded them; a service's
+name offers its sites too. Collectors read them with `list` on Ingresses, and
+without it record none. A
 host name (a flow's resolved host, a DNS query or a TLS server name) also
 offers its site, `https://<host>` (`http` for port 80), in a new tab sent
 without a referrer. Names that are not public hosts get no link: cluster,

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceName, family, interfaceRole, ipScope, rcodeName, routeInfo, siteURL } from './network.ts';
+import { deviceName, family, interfaceRole, ipScope, publishedURLs, rcodeName, routeInfo, siteURL } from './network.ts';
 
 test('classifies IPv4 and IPv6 scopes', () => {
   const cases: [string, string][] = [
@@ -61,5 +61,18 @@ test('host names open as web addresses; other names do not', () => {
     '_dmarc.example.com', 'evil.com/path', 'user@evil.com', 'javascript:alert(1)', 'a..b.com', '-bad.com', 'a'.repeat(64) + '.com']) {
     assert.equal(siteURL(name), undefined, name);
   }
+});
+
+test('an end\'s published sites come from its recorded Kubernetes snapshot', () => {
+  const pod = JSON.stringify({ Kind: 'pod', Name: 'base-browser-7bd7476449-84wml', Services: [
+    { Name: 'base-browser', URLs: ['https://base-browser.tailfb4030.ts.net/'] },
+    { Name: 'other', URLs: ['https://base-browser.tailfb4030.ts.net/', 'http://app.example.com/api'] },
+  ] });
+  assert.deepEqual(publishedURLs(pod), ['https://base-browser.tailfb4030.ts.net/', 'http://app.example.com/api']);
+  assert.deepEqual(publishedURLs(JSON.stringify({ Kind: 'service', URLs: ['https://svc.example.com/'] })), ['https://svc.example.com/']);
+  assert.deepEqual(publishedURLs(JSON.stringify({ Kind: 'pod', Services: [{ Name: 'x' }] })), []); // Recorded before URLs were.
+  assert.deepEqual(publishedURLs(JSON.stringify({ URLs: ['javascript:alert(1)', 'https://a.example.com/ x', 'https://user@evil.com/', 42] })), []);
+  assert.deepEqual(publishedURLs('{not json'), []);
+  assert.deepEqual(publishedURLs(undefined), []);
 });
 

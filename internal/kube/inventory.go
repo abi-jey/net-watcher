@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +33,21 @@ type Port struct {
 	Port, NodePort int
 	TargetPort     json.RawMessage
 }
+
+// IngressBackend is the service an Ingress route sends requests to.
+type IngressBackend struct{ Service struct{ Name string } }
+
+// IngressRule routes requests for a host (any host when empty) by path.
+type IngressRule struct {
+	Host string
+	HTTP struct {
+		Paths []struct {
+			Path    string
+			Backend IngressBackend
+		}
+	}
+}
+
 type Object struct {
 	Kind     string
 	Metadata Metadata
@@ -44,6 +61,10 @@ type Object struct {
 		Ports       []Port
 		// A pod's containers, for the ports their network probes target.
 		Containers, InitContainers []Container
+		// An Ingress's routes to services.
+		DefaultBackend *IngressBackend
+		Rules          []IngressRule
+		TLS            []struct{ Hosts []string }
 	}
 	Status struct {
 		Phase                      string
@@ -53,6 +74,9 @@ type Object struct {
 		ContainerStatuses          []ContainerStatus
 		InitContainerStatuses      []ContainerStatus
 		EphemeralContainerStatuses []ContainerStatus
+		// Where an Ingress is published: the Tailscale operator reports its
+		// tailnet name here.
+		LoadBalancer struct{ Ingress []struct{ Hostname string } }
 	}
 	Endpoints []struct {
 		Addresses []string
@@ -107,7 +131,7 @@ func (s KubectlSource) List(ctx context.Context) ([]Object, error) {
 	if s.Context == "" {
 		return nil, fmt.Errorf("an explicit kube-context is required")
 	}
-	command := exec.CommandContext(ctx, "kubectl", "--context", s.Context, "--request-timeout=10s", "get", "pods,services,nodes,replicasets.apps,endpointslices.discovery.k8s.io", "--all-namespaces", "-o", "json")
+	command := exec.CommandContext(ctx, "kubectl", "--context", s.Context, "--request-timeout=10s", "get", "pods,services,nodes,replicasets.apps,endpointslices.discovery.k8s.io,ingresses.networking.k8s.io", "--all-namespaces", "-o", "json")
 	body, err := command.Output()
 	if err != nil {
 		return nil, fmt.Errorf("kubectl inventory request failed: %w", err)
@@ -172,6 +196,8 @@ func (s *clusterSource) List(ctx context.Context) ([]Object, error) {
 		{path: "/apis/apps/v1/replicasets", kind: "ReplicaSet"},
 		{path: "/apis/discovery.k8s.io/v1/endpointslices", kind: "EndpointSlice"},
 		{path: "/apis/cilium.io/v2/ciliumnodes", kind: "CiliumNode", optional: true},
+		// Optional: without "list ingresses" services carry no URLs.
+		{path: "/apis/networking.k8s.io/v1/ingresses", kind: "Ingress", optional: true},
 	}
 	var result []Object
 	for _, resource := range resources {
@@ -227,6 +253,8 @@ type Service struct {
 	Namespace, Name, UID string
 	Port                 int
 	Protocol             string
+	// URLs are the web addresses Ingresses publish the service at.
+	URLs []string `json:",omitempty"`
 }
 
 // Endpoint describes inventory observed at capture time, not a proven NAT path.
@@ -234,7 +262,10 @@ type Endpoint struct {
 	Kind, Namespace, Name, UID, Node string
 	Owner                            Owner
 	Services                         []Service `json:",omitempty"`
-	ObservedAt                       time.Time
+	// URLs are where a service endpoint is published by Ingresses; a pod's
+	// are on its Services.
+	URLs       []string `json:",omitempty"`
+	ObservedAt time.Time
 	// Confidence qualifies the attribution; see the Confidence* constants.
 	Confidence string `json:",omitempty"`
 	// Alternatives lists other pods that may have held the address at capture time.
@@ -348,6 +379,7 @@ func (i *Index) replace(objects []Object, listedAt, at time.Time) {
 	services := make(map[serviceKey][]Service)
 	owners := make(map[string]Owner)
 	serviceIDs := make(map[string]string)
+	published := ingressURLs(objects)
 	for _, object := range objects {
 		if object.Kind == "ReplicaSet" && len(object.Metadata.OwnerReferences) > 0 {
 			owners[object.Metadata.UID] = object.Metadata.OwnerReferences[0]
@@ -367,6 +399,7 @@ func (i *Index) replace(objects []Object, listedAt, at time.Time) {
 		}
 		switch object.Kind {
 		case "Service":
+			endpoint.URLs = published[m.Namespace+"/"+m.Name]
 			ips := append(append([]string{}, object.Spec.ClusterIPs...), object.Spec.ExternalIPs...)
 			ips = append(ips, object.Spec.ClusterIP)
 			for _, ip := range ips {
@@ -386,7 +419,8 @@ func (i *Index) replace(objects []Object, listedAt, at time.Time) {
 						if key.Protocol == "" {
 							key.Protocol = "TCP"
 						}
-						services[key] = append(services[key], Service{Namespace: m.Namespace, Name: name, UID: serviceIDs[m.Namespace+"/"+name], Port: port.Port, Protocol: key.Protocol})
+						services[key] = append(services[key], Service{Namespace: m.Namespace, Name: name, UID: serviceIDs[m.Namespace+"/"+name], Port: port.Port, Protocol: key.Protocol,
+							URLs: published[m.Namespace+"/"+name]})
 					}
 				}
 			}
@@ -432,7 +466,8 @@ func (i *Index) replace(objects []Object, listedAt, at time.Time) {
 				for ip, endpoint := range endpoints {
 					if endpoint.Kind == "node" {
 						key := serviceKey{ip, protocol, port.NodePort}
-						services[key] = append(services[key], Service{Namespace: object.Metadata.Namespace, Name: object.Metadata.Name, UID: object.Metadata.UID, Port: port.NodePort, Protocol: protocol})
+						services[key] = append(services[key], Service{Namespace: object.Metadata.Namespace, Name: object.Metadata.Name, UID: object.Metadata.UID, Port: port.NodePort, Protocol: protocol,
+							URLs: published[object.Metadata.Namespace+"/"+object.Metadata.Name]})
 					}
 				}
 			}
@@ -450,6 +485,76 @@ func (i *Index) replace(objects []Object, listedAt, at time.Time) {
 	i.pods.reconcile(pods, owners, listedAt, at)
 	watching, watchErr := i.status.Watching, i.status.WatchError
 	i.status = Status{Enabled: true, LastSync: at, Resources: len(objects), Watching: watching, WatchError: watchErr, Pods: i.pods.active()}
+}
+
+// maxServiceURLs bounds the URLs kept for one service in each record.
+const maxServiceURLs = 4
+
+var (
+	ingressHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+	ingressPath = regexp.MustCompile(`^/[A-Za-z0-9._~/-]*$`)
+)
+
+// ingressURLs maps services ("namespace/name") to the web addresses
+// Ingresses publish them at. A route's host is its rule's; a rule without
+// one, and the default backend, answer at the Ingress's load balancer names
+// (the Tailscale operator's tailnet name). https when the host has TLS, or
+// is a tailnet name, which Tailscale serves over TLS; a path that is a
+// pattern rather than a prefix opens at the root.
+func ingressURLs(objects []Object) map[string][]string {
+	urls := map[string][]string{}
+	for _, object := range objects {
+		if object.Kind != "Ingress" {
+			continue
+		}
+		tls, allTLS := map[string]bool{}, false
+		for _, entry := range object.Spec.TLS {
+			allTLS = allTLS || len(entry.Hosts) == 0
+			for _, host := range entry.Hosts {
+				tls[strings.ToLower(host)] = true
+			}
+		}
+		add := func(service, host, path string) {
+			host = strings.ToLower(strings.TrimSuffix(host, "."))
+			key := object.Metadata.Namespace + "/" + service
+			if service == "" || !ingressHost.MatchString(host) || len(urls[key]) >= maxServiceURLs {
+				return
+			}
+			if !ingressPath.MatchString(path) {
+				path = "/"
+			}
+			scheme := "http"
+			if allTLS || tls[host] || strings.HasSuffix(host, ".ts.net") {
+				scheme = "https"
+			}
+			if address := scheme + "://" + host + path; !slices.Contains(urls[key], address) {
+				urls[key] = append(urls[key], address)
+			}
+		}
+		var balancers []string
+		for _, entry := range object.Status.LoadBalancer.Ingress {
+			if entry.Hostname != "" {
+				balancers = append(balancers, entry.Hostname)
+			}
+		}
+		if backend := object.Spec.DefaultBackend; backend != nil {
+			for _, host := range balancers {
+				add(backend.Service.Name, host, "/")
+			}
+		}
+		for _, rule := range object.Spec.Rules {
+			hosts := balancers
+			if rule.Host != "" {
+				hosts = []string{rule.Host}
+			}
+			for _, route := range rule.HTTP.Paths {
+				for _, host := range hosts {
+					add(route.Backend.Service.Name, host, route.Path)
+				}
+			}
+		}
+	}
+	return urls
 }
 
 // Lookup returns the JSON capture-time context for an address observed now.
