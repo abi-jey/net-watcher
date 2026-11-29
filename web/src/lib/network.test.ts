@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceName, family, interfaceRole, ipScope, rcodeName, routeInfo } from './network.ts';
+import { deviceName, family, interfaceRole, ipScope, rcodeName, routeInfo, siteURL } from './network.ts';
 
 test('classifies IPv4 and IPv6 scopes', () => {
   const cases: [string, string][] = [
@@ -51,3 +51,15 @@ test('names DNS response codes as people know them', () => {
   assert.equal(rcodeName(''), '');
   assert.equal(rcodeName('Something New'), 'Something New');
 });
+
+test('host names open as web addresses; other names do not', () => {
+  assert.equal(siteURL('s2783241.us-west-2a.betterstackdata.com'), 'https://s2783241.us-west-2a.betterstackdata.com/');
+  assert.equal(siteURL('github.com.', 443), 'https://github.com/'); // DNS's trailing dot.
+  assert.equal(siteURL('Example.ORG', 80), 'http://example.org/');
+  assert.equal(siteURL('xn--bcher-kva.ch'), 'https://xn--bcher-kva.ch/');
+  for (const name of ['', 'localhost', 'base-server.base.svc.cluster.local.', 'kubernetes.default.svc', '1.0.0.10.in-addr.arpa', 'printer.lan', '10.0.0.1',
+    '_dmarc.example.com', 'evil.com/path', 'user@evil.com', 'javascript:alert(1)', 'a..b.com', '-bad.com', 'a'.repeat(64) + '.com']) {
+    assert.equal(siteURL(name), undefined, name);
+  }
+});
+

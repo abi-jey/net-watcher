@@ -366,6 +366,9 @@ button.ns.filterable { font-size: 11px; padding: 0 4px; background: transparent;
 button.ep-name.filterable, button.ep-addr.filterable { background: transparent; border: 1px solid transparent; border-radius: 3px; padding: 0 2px; line-height: 18px; }
 button.ep-addr.filterable { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--text-muted); }
 button.ep-name.filterable { font-weight: 500; color: var(--text-h); }
+/* A host name in a row's details reads like the name it replaced. */
+.detail-main .host { font-weight: 600; }
+span.host { color: var(--text-h); }
 button.filterable:hover:not(:disabled) { border-color: var(--accent-work); }
 button.filterable[aria-expanded="true"] { border-color: var(--accent-work); }
 button.filterable:focus-visible { outline: 2px solid var(--accent-work); outline-offset: 1px; }
@@ -374,6 +377,7 @@ button.filterable:focus-visible { outline: 2px solid var(--accent-work); outline
 .tag-menu-head b { color: var(--text-h); font-weight: 600; }
 .tag-menu button, .tag-menu a { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; min-height: 28px; padding: 2px 8px; font-size: 13px; font-weight: 400; text-align: left; border-radius: 4px; }
 .tag-menu a { color: var(--text); text-decoration: none; }
+.tag-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag-menu a:hover, .tag-menu a:focus-visible { background: var(--bg-hover); color: var(--accent-work); }
 
 /* Live tail */
