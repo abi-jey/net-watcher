@@ -12,6 +12,8 @@ export interface NetworkEvent {
   ICMPDesc: string; Protocol: string;
   SrcKind: string; SrcNamespace: string; SrcName: string; SrcUID: string; SrcWorkload: string; SrcAttribution: string;
   DstKind: string; DstNamespace: string; DstName: string; DstUID: string; DstWorkload: string; DstAttribution: string;
+  /** JSON Kubernetes snapshots of each end at capture time (kube.Endpoint). */
+  SourceContext?: string; DestinationContext?: string;
   ProcessPID: number; ProcessCommand: string; EventCount: number; CollectorID: string;
   /** 'src' or 'dst': whose socket the process owns. Empty when not attributed. */
   ProcessSide: string; ProcessPod: string; ProcessContainer: string;

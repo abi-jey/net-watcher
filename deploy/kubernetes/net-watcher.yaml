@@ -34,6 +34,11 @@ rules:
   - apiGroups: ["cilium.io"]
     resources: ["ciliumnodes"]
     verbs: ["list"]
+  # Optional: the web addresses Ingresses publish services at, so a pod's
+  # events offer its site. Without it they offer none.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

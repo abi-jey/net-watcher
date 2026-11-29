@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -166,5 +167,51 @@ func TestLocalAddressesBelongToTheCollectorsNode(t *testing.T) {
 	}
 	if got := index.Attribute("2001:db8::8", 443, "TCP", time.Now()); got.Kind != "" {
 		t.Fatalf("other public address: %+v", got)
+	}
+}
+
+// Ingresses publish services at web addresses: a pod behind one, and the
+// service itself, carry them in their capture-time context.
+func TestIngressesPublishServiceURLs(t *testing.T) {
+	var list List
+	if err := json.Unmarshal([]byte(inventoryFixture), &list); err != nil {
+		t.Fatal(err)
+	}
+	var ingresses List
+	if err := json.Unmarshal([]byte(`{"items":[
+ {"kind":"Ingress","metadata":{"name":"worker","namespace":"demo"},"spec":{"ingressClassName":"ts-serve","defaultBackend":{"service":{"name":"worker","port":{"number":80}}}},
+  "status":{"loadBalancer":{"ingress":[{"hostname":"worker.tail1234.ts.net"}]}}},
+ {"kind":"Ingress","metadata":{"name":"public","namespace":"demo"},"spec":{"tls":[{"hosts":["app.example.com"]}],"rules":[
+   {"host":"app.example.com","http":{"paths":[{"path":"/api","backend":{"service":{"name":"worker"}}}]}},
+   {"host":"plain.example.com","http":{"paths":[{"path":"/(.*)","backend":{"service":{"name":"worker"}}}]}},
+   {"host":"*.example.com","http":{"paths":[{"path":"/","backend":{"service":{"name":"worker"}}}]}},
+   {"host":"other.example.com","http":{"paths":[{"path":"/","backend":{"service":{"name":"elsewhere"}}}]}}]}}]}`), &ingresses); err != nil {
+		t.Fatal(err)
+	}
+	for i := range ingresses.Items {
+		ingresses.Items[i].Kind = "Ingress"
+	}
+	index := New(nil)
+	index.Replace(append(list.Items, ingresses.Items...), time.Now())
+	want := []string{"https://worker.tail1234.ts.net/", "https://app.example.com/api", "http://plain.example.com/"}
+	var pod Endpoint
+	if err := json.Unmarshal([]byte(index.Lookup("10.2.0.8", 8080, "TCP")), &pod); err != nil {
+		t.Fatal(err)
+	}
+	if len(pod.Services) != 1 || !slices.Equal(pod.Services[0].URLs, want) {
+		t.Fatalf("pod's service URLs: %+v", pod.Services)
+	}
+	var service Endpoint
+	if err := json.Unmarshal([]byte(index.Lookup("10.96.0.20", 80, "TCP")), &service); err != nil {
+		t.Fatal(err)
+	}
+	if service.Kind != "service" || !slices.Equal(service.URLs, want) {
+		t.Fatalf("service URLs: %+v", service)
+	}
+	// Without Ingresses (no permission to list them), nothing changes.
+	index.Replace(list.Items, time.Now())
+	var bare Endpoint
+	if err := json.Unmarshal([]byte(index.Lookup("10.2.0.8", 8080, "TCP")), &bare); err != nil || len(bare.Services) != 1 || bare.Services[0].URLs != nil {
+		t.Fatalf("URLs without Ingresses: %+v", bare.Services)
 	}
 }

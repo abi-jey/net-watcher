@@ -151,3 +151,22 @@ export function siteURL(name: string, port?: number): string | undefined {
   return `${port === 80 ? 'http' : 'https'}://${host}/`;
 }
 
+/**
+ * The web addresses Ingresses published an end's service at when the event
+ * was recorded, from its Kubernetes snapshot: a service's own, or those of
+ * a pod's services. Only http and https addresses; none for older records.
+ */
+export function publishedURLs(context: string | undefined): string[] {
+  if (!context) return [];
+  let parsed: { URLs?: unknown; Services?: unknown };
+  try {
+    parsed = JSON.parse(context) as typeof parsed;
+  } catch {
+    return [];
+  }
+  const services = Array.isArray(parsed.Services) ? parsed.Services as { URLs?: unknown }[] : [];
+  const all = [parsed.URLs, ...services.map(service => service?.URLs)].flatMap(list => (Array.isArray(list) ? list : []));
+  const valid = all.filter((url): url is string => typeof url === 'string' && /^https?:\/\/[a-z0-9.-]+(?::\d+)?\/[A-Za-z0-9._~/-]*$/.test(url));
+  return [...new Set(valid)].slice(0, 4);
+}
+

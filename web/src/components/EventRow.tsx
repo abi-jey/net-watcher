@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { NetworkEvent } from '../lib/api.ts';
 import { bytes, count, dateTime, endpoint, isSet } from '../lib/format.ts';
-import { deviceName, eventLabel, family, interfaceRole, ipScope, rcodeName, routeInfo, scopeLabel, scopeTag, siteURL } from '../lib/network.ts';
+import { deviceName, eventLabel, family, interfaceRole, ipScope, publishedURLs, rcodeName, routeInfo, scopeLabel, scopeTag, siteURL } from '../lib/network.ts';
 import { describe, is, negate, type Term } from '../lib/filter.ts';
 import type { Flow, Repeat } from '../lib/flows.ts';
 import { describeProbe, endProcesses, healthCheckEvidence, healthChecks, isHealthCheck, isKernel, kernelHelp, splitPod, type EndProcess } from '../lib/process.ts';
@@ -19,9 +19,11 @@ export type OnFilter = ((condition: Term) => void) | undefined;
 
 /**
  * A page the tag's value has, offered first in its menu: "Open pod", or a
- * host's site in a new tab (external).
+ * site in a new tab (external).
  */
 interface TagLink { href: string; label: string; external?: boolean }
+
+const siteLink = (url: string): TagLink => ({ href: url, label: `Open ${url.replace(/\/$/, '')}`, external: true });
 
 /**
  * A tag that adds its value to the search. Selecting it offers "show only"
@@ -29,7 +31,8 @@ interface TagLink { href: string; label: string; external?: boolean }
  * hides at once. The menu is positioned on the page, so a row's clipped
  * cells do not cut it off.
  */
-function Tag({ className, title, condition, label, link, onFilter, children }: { className: string; title: string; condition?: Term; label?: string; link?: TagLink; onFilter: OnFilter; children: ReactNode }) {
+function Tag({ className, title, condition, label, links = [], onFilter, children }: { className: string; title: string; condition?: Term; label?: string; links?: TagLink[]; onFilter: OnFilter; children: ReactNode }) {
+  const link = links[0];
   const [at, setAt] = useState<{ left: number; top: number }>();
   const menu = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -62,19 +65,19 @@ function Tag({ className, title, condition, label, link, onFilter, children }: {
   };
   return (
     <>
-      <button type="button" className={`${className} filterable`} title={`${title.replace(/\.$/, '')}. Select to ${link ? `${link.label.toLowerCase()} or ` : ''}filter by ${what}; Alt-click hides it.`}
+      <button type="button" className={`${className} filterable`} title={`${title.replace(/\.$/, '')}. Select to ${links.length === 1 ? `${link.label.toLowerCase()} or ` : links.length ? 'open it or ' : ''}filter by ${what}; Alt-click hides it.`}
         aria-haspopup="menu" aria-expanded={Boolean(at)} onClick={open} onKeyDown={event => event.stopPropagation()}>
         {children}
       </button>
       {at && (
         <span className="tag-menu" role="menu" ref={menu} style={at} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
           <span className="tag-menu-head">{head}</span>
-          {link && (
-            <a role="menuitem" href={link.href} title={link.external ? link.href : undefined} onClick={() => setAt(undefined)}
-              {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
-              <Icon name={link.external ? 'external' : 'arrow'} size={12} /><span className="tag-menu-label">{link.label}</span>
+          {links.map(item => (
+            <a key={item.href} role="menuitem" href={item.href} title={item.external ? item.href : undefined} onClick={() => setAt(undefined)}
+              {...(item.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+              <Icon name={item.external ? 'external' : 'arrow'} size={12} /><span className="tag-menu-label">{item.label}</span>
             </a>
-          )}
+          ))}
           <button type="button" role="menuitem" onClick={() => pick(condition)}><Icon name="check" size={12} />Show only this</button>
           <button type="button" role="menuitem" onClick={() => pick(negate(condition))}><Icon name="close" size={12} />Hide this</button>
         </span>
@@ -93,7 +96,7 @@ function HostTag({ name, port, title, resolved = true, onFilter }: { name: strin
   const site = resolved ? siteURL(domain, port) : undefined;
   return (
     <Tag className="ep-name host" title={title ?? `Name ${name}`} condition={is('domain', domain)} onFilter={onFilter}
-      link={site ? { href: site, label: `Open ${site.replace(/\/$/, '')}`, external: true } : undefined}>{name}</Tag>
+      links={site ? [siteLink(site)] : undefined}>{name}</Tag>
   );
 }
 
@@ -162,7 +165,9 @@ function Endpoint({ side, which, name, process, event, onFilter }: { side: Side;
         <Tag className={`tag k8s ${side.kind}`} title={`Kubernetes ${side.kind}`} condition={is(`${which}.kind`, side.kind)} onFilter={onFilter}>{side.kind}</Tag>
         {label
           ? <Tag className="ep-name" title={`${side.kind === 'pod' ? 'Pod' : side.kind === 'node' ? 'Node' : side.kind === 'service' ? 'Service' : 'Endpoint'} ${side.namespace ? `${side.namespace}/` : ''}${label}${side.workload ? ` (${side.workload})` : ''}`}
-            condition={side.name ? is('name', side.name) : is(`${which}.ip`, side.ip)} link={side.kind === 'pod' && side.uid ? { href: href(['pods', 'uid', side.uid]), label: 'Open pod' } : undefined} onFilter={onFilter}>{label}</Tag>
+            condition={side.name ? is('name', side.name) : is(`${which}.ip`, side.ip)} onFilter={onFilter}
+            links={[...(side.kind === 'pod' && side.uid ? [{ href: href(['pods', 'uid', side.uid]), label: 'Open pod' }] : []),
+              ...publishedURLs(which === 'src' ? event.SourceContext : event.DestinationContext).map(siteLink)]}>{label}</Tag>
           : null}
         {side.attribution && side.attribution !== 'exact' && side.kind === 'pod' && <Attribution value={side.attribution} />}
         {side.namespace && <Tag className="ns" title={`Namespace ${side.namespace}`} condition={is('ns', side.namespace)} onFilter={onFilter}>{side.namespace}</Tag>}
