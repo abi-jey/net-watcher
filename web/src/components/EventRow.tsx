@@ -85,11 +85,12 @@ function Tag({ className, title, condition, label, link, onFilter, children }: {
 
 /**
  * A host name: filters by domain, and opens the host's site in a new tab
- * when it is a public name.
+ * when it is a public name that resolved (a lookup that failed, such as a
+ * search domain the resolver appended, names nothing to open).
  */
-function HostTag({ name, port, title, onFilter }: { name: string; port?: number; title?: string; onFilter: OnFilter }) {
+function HostTag({ name, port, title, resolved = true, onFilter }: { name: string; port?: number; title?: string; resolved?: boolean; onFilter: OnFilter }) {
   const domain = name.replace(/\.$/, '');
-  const site = siteURL(domain, port);
+  const site = resolved ? siteURL(domain, port) : undefined;
   return (
     <Tag className="ep-name host" title={title ?? `Name ${name}`} condition={is('domain', domain)} onFilter={onFilter}
       link={site ? { href: site, label: `Open ${site.replace(/\/$/, '')}`, external: true } : undefined}>{name}</Tag>
@@ -201,7 +202,7 @@ function Details({ event, onFilter }: { event: NetworkEvent; onFilter: OnFilter 
       const failed = code !== '' && code !== 'NOERROR';
       return <>
         {code && <Tag className={`ctx rcode ${failed ? 'failed' : ''}`} title={`DNS response code ${code}${code !== event.DNSResponseCode.trim() ? ` (${event.DNSResponseCode.trim()})` : ''}`} condition={is('rcode', code)} onFilter={onFilter}>{code}</Tag>}
-        <span className="detail-main" title={event.DNSAnswers || undefined}>{event.DNSType === 'RESPONSE' ? '' : 'query '}<HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} onFilter={onFilter} />{!failed && event.DNSAnswers ? <span className="muted"> → {event.DNSAnswers}</span> : null}</span>
+        <span className="detail-main" title={event.DNSAnswers || undefined}>{event.DNSType === 'RESPONSE' ? '' : 'query '}<HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} resolved={!failed} onFilter={onFilter} />{!failed && event.DNSAnswers ? <span className="muted"> → {event.DNSAnswers}</span> : null}</span>
       </>;
     }
     case 'TLS_SNI':
@@ -471,7 +472,7 @@ export function RepeatRow({ repeat, expanded, onToggle, onFilter, fresh, openFlo
         <span className="ev-dst"><Endpoint side={destination(event)} which="dst" name={event.DstKind ? undefined : remoteName(event)} process={processes.dst} event={event} onFilter={onFilter} /></span>
         <span className="ev-detail">
           {isHealthCheck(event) && <Tag className="ctx check" title={`Health checks: ${describeProbe(event.Probe)}, port ${event.DstPort}. ${healthCheckEvidence(event)}`} condition={healthChecks} label="health checks" onFilter={onFilter}>health check</Tag>}
-          {lookup && <span className="detail-main"><HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} onFilter={onFilter} /></span>}
+          {lookup && <span className="detail-main"><HostTag name={event.DNSQuery} title={`Looked up ${event.DNSQuery}`} resolved={['', 'NOERROR'].includes(rcodeName(event.DNSResponseCode))} onFilter={onFilter} /></span>}
           <span className="detail-main">{facts.join(' · ')}</span>
           {nodesTag(nodes, onFilter)}
         </span>
