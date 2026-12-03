@@ -128,20 +128,21 @@ export function TimelineChart({ timeline, metric }: { timeline: TimelineResponse
             {points.map((point, index) => {
               const x = center(index) - bar / 2;
               const className = note(point.timestamp) ? ' partial' : '';
-              if (!isBytes) {
-                const h = height(point.eventCount);
-                return h > 0 && <path key={point.timestamp} className={`bar${className}`} d={column(x, baseline - h, bar, h)} />;
-              }
-              const inbound = height(point.bytesIn), outbound = height(point.bytesOut);
-              // A surface-colored gap separates the two segments; it comes out
-              // of the upper one so the column's top still marks the total.
-              const gap = inbound > 0 && outbound > 0 ? Math.min(GAP, outbound - 1) : 0;
+              const total = value(point);
+              const h = height(total);
+              if (!h) return null;
+              if (!isBytes) return <path key={point.timestamp} className={`seg${className}`} d={column(x, baseline - h, bar, h)} />;
+              // The column's top marks the total; in and out split it in
+              // proportion. A surface-colored gap separates them only when both
+              // are tall enough to survive it, and it comes out of the upper one.
+              const inbound = (h * point.bytesIn) / total, outbound = h - inbound;
+              const gap = inbound >= 2 && outbound >= GAP + 1 ? GAP : 0;
               return (
                 <g key={point.timestamp} className={className.trim() || undefined}>
-                  {inbound > 0 && (outbound > 0
-                    ? <rect className="bar" x={x} y={baseline - inbound} width={bar} height={inbound} />
-                    : <path className="bar" d={column(x, baseline - inbound, bar, inbound)} />)}
-                  {outbound > 0 && <path className="bar out" d={column(x, baseline - inbound - outbound, bar, outbound - gap)} />}
+                  {inbound >= 0.5 && (outbound >= 0.5
+                    ? <rect className="seg" x={x} y={baseline - inbound} width={bar} height={inbound} />
+                    : <path className="seg" d={column(x, baseline - inbound, bar, inbound)} />)}
+                  {outbound >= 0.5 && <path className="seg out" d={column(x, baseline - h, bar, outbound - gap)} />}
                 </g>
               );
             })}

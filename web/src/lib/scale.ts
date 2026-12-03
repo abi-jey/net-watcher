@@ -18,14 +18,16 @@ export function niceStep(peak: number, intervals: number, integer = false): numb
   return Math.max(1, 10 * magnitude);
 }
 
-/** niceTicks picks the tick set whose top sits closest above peak, preferring fewer ticks on a tie. */
+/** niceTicks picks the tick set whose top sits closest above peak, preferring more ticks on a tie. */
 export function niceTicks(peak: number, maxIntervals = 5, integer = false): number[] {
   let best: number[] = [];
   for (let intervals = Math.min(3, maxIntervals); intervals <= maxIntervals; intervals++) {
     const step = niceStep(peak, intervals, integer);
     const count = Math.max(1, Math.ceil(peak / step - 1e-9));
     const ticks = Array.from({ length: count + 1 }, (_, index) => Number((index * step).toPrecision(12)));
-    if (!best.length || ticks[ticks.length - 1] < best[best.length - 1]) best = ticks;
+    // On a tie the denser set wins: small bars under a tall one are easier
+    // to read against more grid lines.
+    if (!best.length || ticks[ticks.length - 1] <= best[best.length - 1]) best = ticks;
   }
   return best;
 }
