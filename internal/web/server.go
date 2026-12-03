@@ -353,7 +353,9 @@ func (s *Server) handleTrafficTimeline(w http.ResponseWriter, r *http.Request) {
 	case duration <= 4*time.Hour:
 		bucketSize = "5min"
 		bucketDuration = 5 * time.Minute
-	case duration <= 24*time.Hour:
+	// A day window starts on an hour boundary and so runs up to an hour past
+	// 24h; it still deserves hourly bars rather than halving to 2-hour ones.
+	case duration <= 25*time.Hour:
 		bucketSize = "1hour"
 		bucketDuration = time.Hour
 	case duration <= 7*24*time.Hour:

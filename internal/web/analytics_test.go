@@ -91,6 +91,12 @@ func TestSummaryDashboardAPIs(t *testing.T) {
 	if count != 3 || len(timeline.Data) != 25 {
 		t.Fatalf("timeline count=%d buckets=%d", count, len(timeline.Data))
 	}
+	// The UI's "last 24 hours" starts on the hour, so it spans up to 25h.
+	aligned := url.Values{"start": {at.Format(time.RFC3339)}, "end": {at.Add(24*time.Hour + 47*time.Minute).Format(time.RFC3339)}}
+	request(server.handleTrafficTimeline, "/api/traffic-timeline?"+aligned.Encode(), &timeline)
+	if timeline.BucketSize != "1hour" || len(timeline.Data) != 25 {
+		t.Fatalf("day window bucket=%s buckets=%d", timeline.BucketSize, len(timeline.Data))
+	}
 	params.Set("end", at.Add(31*time.Minute).Format(time.RFC3339))
 	request(server.handleTrafficTimeline, "/api/traffic-timeline?"+params.Encode(), &timeline)
 	if timeline.BucketSize != "5min" || len(timeline.Data) != 4 || timeline.Data[0].Timestamp.Minute() != 15 || timeline.Data[0].EventCount != 1 || timeline.TotalOut != 10 {
