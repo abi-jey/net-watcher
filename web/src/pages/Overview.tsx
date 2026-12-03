@@ -3,7 +3,7 @@ import { url, type HealthResponse, type StatsResponse, type TimelineResponse, ty
 import { href, useResource } from '../lib/hooks.ts';
 import { format, is } from '../lib/filter.ts';
 import { windowRange } from '../lib/window.ts';
-import { age, bytes, count } from '../lib/format.ts';
+import { age, count } from '../lib/format.ts';
 import { eventLabel, family } from '../lib/network.ts';
 import { Banner, Card, Empty, ErrorBanner, Segmented, Spinner, Stat, StateBadge, UpdatedAt, stateHelp, stateTone } from '../components/ui.tsx';
 import { HostBars, TimelineChart } from '../components/charts.tsx';
@@ -49,8 +49,7 @@ export function Overview() {
         <Stat label="Known loss (24 h)" value={health.data ? count(lost) : '—'} hint={gaps.length ? `${count(gaps.reduce((total, gap) => total + gap.events, 0))} gap records · packets and events` : 'no gaps recorded'} href="#/collectors" />
       </div>
       <Card title="Activity, last 24 hours" actions={<Segmented label="Chart metric" value={metric} onChange={setMetric} options={[{ value: 'eventCount', label: 'Events' }, { value: 'bytes', label: 'Bytes' }]} />}>
-        {timeline.data?.data?.length ? <TimelineChart points={timeline.data.data} metric={metric} /> : timeline.loading ? <Spinner /> : <Empty>No activity in this window.</Empty>}
-        {timeline.data && <p className="muted small">Bucket {timeline.data.bucketSize} · {bytes(timeline.data.totalIn)} in · {bytes(timeline.data.totalOut)} out</p>}
+        {timeline.data?.data?.length ? <TimelineChart timeline={timeline.data} metric={metric} /> : timeline.loading ? <Spinner /> : <Empty>No activity in this window.</Empty>}
       </Card>
       <div className="grid two">
         <Card title="Top names (24 h, events)">
