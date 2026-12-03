@@ -7,7 +7,8 @@ const GiB = 1024 ** 3;
 test('ticks land on round values just above the peak', () => {
   assert.deepEqual(niceTicks(10.8), [0, 2.5, 5, 7.5, 10, 12.5]);
   assert.deepEqual(niceTicks(4321), [0, 1000, 2000, 3000, 4000, 5000]);
-  assert.deepEqual(niceTicks(100), [0, 50, 100]);
+  assert.deepEqual(niceTicks(100), [0, 20, 40, 60, 80, 100]);
+  assert.deepEqual(niceTicks(9.9), [0, 2, 4, 6, 8, 10]);
   assert.deepEqual(niceTicks(0.3), [0, 0.1, 0.2, 0.3]);
 });
 
